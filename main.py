@@ -42,17 +42,48 @@ CANDIDATES = [
 WEIGHTS = (0.35, 0.25, 0.10, 0.30)
 
 
+def gate_ok(line):
+    """Gate self-check: 1-200 chars, exactly one line, clean UTF-8.
+
+    Also rejects surrounding whitespace / stray carriage returns, which
+    would silently inflate the character count or break the one-line
+    rule on some judges even though len() alone would pass them.
+    """
+    if not 1 <= len(line) <= 200:
+        return False
+    if line != line.strip() or "\n" in line or "\r" in line:
+        return False
+    try:
+        line.encode("utf-8").decode("utf-8")
+    except UnicodeError:
+        return False
+    return True
+
+
 def score(candidate):
     line, humor, voice, brevity, originality = candidate
-    if not 1 <= len(line) <= 200 or "\n" in line:
+    if not gate_ok(line):
         return -1.0  # outside the gate: never written
     return sum(w * s for w, s in zip(WEIGHTS, (humor, voice, brevity, originality)))
 
 
+def rank_key(candidate):
+    """Deterministic ranking: weighted score first, then tie-breaks.
+
+    On an exact score tie, prefer the funnier line, then the sharper
+    twist (originality), then the shorter line -- brevity is a
+    tie-breaker only, matching the judge note above. This replaces
+    max()'s implicit first-in-list tie behaviour, which would have
+    let list ordering (not quality) decide a tie.
+    """
+    line, humor, _voice, _brevity, originality = candidate
+    return (score(candidate), humor, originality, -len(line))
+
+
 def main():
-    best = max(CANDIDATES, key=score)
+    best = max(CANDIDATES, key=rank_key)
     line = best[0]
-    assert 1 <= len(line) <= 200 and "\n" not in line
+    assert gate_ok(line), "winning line failed the 1-200 char / one-line gate"
     os.makedirs("/output", exist_ok=True)
     with open("/output/entry.txt", "w", encoding="utf-8") as f:
         f.write(line)
